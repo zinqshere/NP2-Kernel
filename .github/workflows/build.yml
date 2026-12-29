@@ -21,6 +21,16 @@ on:
         required: false
         type: string
         default: ''
+      kernelsu_next_commit:
+        description: 'Optional exact 40-character KernelSU-Next commit SHA'
+        required: false
+        type: string
+        default: ''
+      susfs_commit:
+        description: 'Optional exact 40-character SUSFS commit SHA (used only when SUSFS is enabled)'
+        required: false
+        type: string
+        default: ''
       kernel_defconfig:
         description: 'Defconfig(s), space-separated. Use /name if it is in the kernel root; otherwise arch/arm64/configs/name is used.'
         required: false
@@ -72,6 +82,14 @@ on:
         type: string
         default: 'lineage-23.2'
       kernel_commit:
+        required: false
+        type: string
+        default: ''
+      kernelsu_next_commit:
+        required: false
+        type: string
+        default: ''
+      susfs_commit:
         required: false
         type: string
         default: ''
@@ -198,6 +216,7 @@ jobs:
         id: fetch_ksun
         env:
           SUSFS_SUPPORT: ${{ inputs.susfs_support }}
+          KERNELSU_NEXT_COMMIT: ${{ inputs.kernelsu_next_commit }}
         run: |
           set -euo pipefail
           cd "$KERNEL_DIR"
@@ -209,14 +228,24 @@ jobs:
           # Keep the SUSFS-integrated fork when SUSFS is enabled; upstream KSUN does
           # not guarantee that its default branch includes this fork's SUSFS integration.
           if [ "$SUSFS_SUPPORT" = "true" ]; then
-            git clone --depth=1 -b dev-susfs https://github.com/pershoot/KernelSU-Next.git KernelSU-Next
+            ksun_repo="https://github.com/pershoot/KernelSU-Next.git"
+            ksun_branch="dev-susfs"
           else
-            git clone --depth=1 https://github.com/KernelSU-Next/KernelSU-Next.git KernelSU-Next
+            ksun_repo="https://github.com/KernelSU-Next/KernelSU-Next.git"
+            ksun_branch="$(git ls-remote --symref "$ksun_repo" HEAD | awk '/^ref:/ {sub("refs/heads/", "", $2); print $2; exit}')"
+            [ -n "$ksun_branch" ] || { echo "::error::Could not resolve upstream KernelSU-Next default branch" >&2; exit 1; }
+          fi
+          git clone --depth=1 -b "$ksun_branch" "$ksun_repo" KernelSU-Next
+          if [ -n "$KERNELSU_NEXT_COMMIT" ]; then
+            if [[ ! "$KERNELSU_NEXT_COMMIT" =~ ^[0-9a-fA-F]{40}$ ]]; then
+              echo "::error::kernelsu_next_commit must be a full 40-character Git SHA" >&2
+              exit 1
+            fi
+            git -C KernelSU-Next fetch --depth=1 origin "$KERNELSU_NEXT_COMMIT"
+            git -C KernelSU-Next checkout --detach FETCH_HEAD
           fi
 
-          # Log the exact revision fetched so each build can be reproduced/debugged.
-          ksun_branch="$(git -C KernelSU-Next branch --show-current)"
-          [ -n "$ksun_branch" ] || ksun_branch="detached"
+          # Record the source branch even when a pinned commit is checked out detached.
           echo "branch=$ksun_branch" >> "$GITHUB_OUTPUT"
           echo "KernelSU-Next commit: $(git -C KernelSU-Next rev-parse --short HEAD)"
           git -C KernelSU-Next rev-parse HEAD
@@ -238,9 +267,19 @@ jobs:
         if: ${{ inputs.susfs_support == true }}
         env:
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android13-5.10' }}
+          SUSFS_COMMIT: ${{ inputs.susfs_commit }}
         run: |
+          set -euo pipefail
           git clone --depth=1 -b "$SUSFS_BRANCH" \
             https://gitlab.com/simonpunk/susfs4ksu.git
+          if [ -n "$SUSFS_COMMIT" ]; then
+            if [[ ! "$SUSFS_COMMIT" =~ ^[0-9a-fA-F]{40}$ ]]; then
+              echo "::error::susfs_commit must be a full 40-character Git SHA" >&2
+              exit 1
+            fi
+            git -C susfs4ksu fetch --depth=1 origin "$SUSFS_COMMIT"
+            git -C susfs4ksu checkout --detach FETCH_HEAD
+          fi
 
       - name: Apply extra patches
         if: ${{ inputs.extra_patches_dir != '' }}
