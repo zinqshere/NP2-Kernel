@@ -91,6 +91,11 @@ echo "CONFIG_KALLSYMS=y" >> "${EXTRA_CFG}"
 echo "CONFIG_KALLSYMS_ALL=y" >> "${EXTRA_CFG}"
 echo "CONFIG_KPROBES=y" >> "${EXTRA_CFG}"
 
+# Prefer Thin LTO over Full LTO to prevent OOM/runner starvation during
+# `LTO vmlinux.o` on GitHub-hosted runners.
+echo "CONFIG_LTO_CLANG_THIN=y" >> "${EXTRA_CFG}"
+echo "# CONFIG_LTO_CLANG_FULL is not set" >> "${EXTRA_CFG}"
+
 if [ "${BBG_SUPPORT}" = "true" ]; then
   echo "CONFIG_BBG=y" >> "${EXTRA_CFG}"
 fi
