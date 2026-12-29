@@ -34,19 +34,17 @@ These variants use different source trees and configuration inputs. Select a bui
 - **[Baseband Guard (BBG)](https://github.com/vc-teahouse/Baseband-guard)** — optional integration. The manually triggered workflow currently defaults BBG to enabled, while the all-build matrix disables it. The workflow warns that BBG may cause bootloops with ReSukiSU/SUSFS; enable it only if you understand and have tested the compatibility implications.
 - **Local patches** — selected through the `extra_patches_dir` workflow input. The all-build matrix uses `patches/droidspaces` for LineageOS/NothingOSS and `patches/arter97` for arter97.
 
-### Kernel release identity
+### Kernel release identity and provenance
 
-The build intentionally **does not append a repository-specific `-zinq` suffix**. It leaves the upstream `scripts/setlocalversion` implementation unchanged and lets Kbuild generate the release string from the selected source tree and its SCM state.
+The build intentionally **does not append a repository-specific `-zinq` suffix**. It leaves upstream `scripts/setlocalversion` unchanged and lets Kbuild derive the release string from the selected source tree and its SCM state.
 
-Before compiling, the build script verifies that the generated `out/include/generated/utsrelease.h` agrees with `make kernelrelease`. After compiling, it checks that the kernel Image contains the expected Linux release banner and generated UTS version. The workflow then validates that the release is a 5.10.x release and rejects any release containing `-zinq`.
+Before compiling, the build script verifies that generated `utsrelease.h` agrees with `make kernelrelease`. After compiling, it checks that the kernel Image contains the expected Linux release banner and generated UTS version. The workflow validates the 5.10.x release family and rejects a `-zinq` suffix.
 
-A machine-readable `kernel-version.txt` manifest is generated with:
-- `KERNELRELEASE` — verified Kbuild release string.
-- `UTS_VERSION` — verified build version string.
-- `KERNEL_SOURCE` — short source-tree commit identifier when available.
-- `LOCALVERSION` — the local environment value, if set.
+Each package contains `kernel-version.txt`, with the verified release and full 40-character Git SHAs for the kernel source, KernelSU-Next, the workflow repository, and SUSFS when enabled. SHA values are validated; a missing or malformed revision fails the build instead of producing misleading `unknown` provenance. The workflow compares the complete packaged manifest with the build output.
 
-The workflow uses shallow source checkouts and fetches KernelSU-Next at build time from the selected branch. It logs the fetched KernelSU-Next commit SHA, but those rolling branch heads can change between runs. For strict reproducibility, pin the source and KernelSU-Next revisions to explicit commit SHAs.
+Build inputs currently follow selected branch heads. Because branch heads can move, recording their SHAs makes a build auditable but does not by itself make it reproducible. For exact repeatability, pin dependency revisions to immutable full commit SHAs in the source checkout configuration before running the workflow.
+
+To inspect a package's provenance, extract `kernel-version.txt` from the AnyKernel3 ZIP. After flashing, compare its `KERNELRELEASE` value with `uname -r` on the device. This confirms release-string identity, not successful runtime compatibility by itself.
 
 ### KPM status
 
