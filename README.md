@@ -42,7 +42,7 @@ Before compiling, the build script verifies that generated `utsrelease.h` agrees
 
 Each package contains `kernel-version.txt`, with the verified release and full 40-character Git SHAs for the kernel source, KernelSU-Next, the workflow repository, and SUSFS when enabled. SHA values are validated; a missing or malformed revision fails the build instead of producing misleading `unknown` provenance. The workflow compares the complete packaged manifest with the build output.
 
-Build inputs normally follow selected branch heads. The manual workflow also exposes an optional `kernel_commit` input: supply a full 40-character kernel source SHA to pin that checkout, or leave it empty to follow the selected branch. KernelSU-Next and SUSFS currently follow their configured branch heads, so their recorded SHAs provide traceability but are not independently pinned by workflow inputs.
+Build inputs normally follow selected branch heads. The manual workflow exposes optional `kernel_commit`, `kernelsu_next_commit`, and `susfs_commit` inputs: supply a full 40-character Git SHA to pin the corresponding source checkout, or leave it empty to follow the selected branch. `susfs_commit` is used only when SUSFS is enabled. The KernelSU-Next source branch and SUSFS patch-selection branch remain selected by their normal inputs; pinning changes the checked-out revision, not the branch used to select the SUSFS patch. The full checked-out SHAs are recorded in `kernel-version.txt`.
 
 To inspect a package's provenance, extract `kernel-version.txt` from the AnyKernel3 ZIP. After flashing, compare its `KERNELRELEASE` value with `uname -r` on the device. This confirms release-string identity, not successful runtime compatibility by itself.
 
