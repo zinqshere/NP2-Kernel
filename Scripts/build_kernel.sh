@@ -179,8 +179,24 @@ echo "Verified Image UTS version: ${EXPECTED_UTS_VERSION}"
 
 # Keep a machine-readable provenance manifest with the build output. The
 # release was already verified against utsrelease.h and the built Image.
-KERNEL_SOURCE_SHA="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
-KERNELSU_NEXT_SHA="$(git -C KernelSU-Next rev-parse HEAD 2>/dev/null || echo unknown)"
+KERNEL_SOURCE_SHA="$(git rev-parse HEAD)"
+KERNELSU_NEXT_SHA="$(git -C KernelSU-Next rev-parse HEAD)"
+BUILD_REPO_SHA="${BUILD_REPO_SHA:-}"
+
+validate_sha() {
+  local name="$1" value="$2"
+  if [[ ! "$value" =~ ^[0-9a-fA-F]{40}$ ]]; then
+    echo "::error::$name must be a full 40-character Git SHA; got: $value" >&2
+    exit 1
+  fi
+}
+
+validate_sha KERNEL_SOURCE_SHA "$KERNEL_SOURCE_SHA"
+validate_sha KERNELSU_NEXT_SHA "$KERNELSU_NEXT_SHA"
+validate_sha BUILD_REPO_SHA "$BUILD_REPO_SHA"
+
+KERNELSU_NEXT_BRANCH="${KERNELSU_NEXT_BRANCH:-$(git -C KernelSU-Next branch --show-current)}"
+[ -n "$KERNELSU_NEXT_BRANCH" ] || KERNELSU_NEXT_BRANCH="detached"
 VERSION_MANIFEST="out/kernel-version.txt"
 {
   printf 'KERNELRELEASE=%s\n' "${EXPECTED_RELEASE}"
@@ -192,7 +208,8 @@ VERSION_MANIFEST="out/kernel-version.txt"
   printf 'KERNELSU_NEXT_BRANCH=%s\n' "${KERNELSU_NEXT_BRANCH:-unknown}"
   printf 'KERNELSU_NEXT_SHA=%s\n' "${KERNELSU_NEXT_SHA}"
   if [ "${SUSFS_SUPPORT:-false}" = "true" ]; then
-    SUSFS_SHA="$(git -C ../susfs4ksu rev-parse HEAD 2>/dev/null || echo unknown)"
+    SUSFS_SHA="$(git -C ../susfs4ksu rev-parse HEAD)"
+    validate_sha SUSFS_SHA "$SUSFS_SHA"
     printf 'SUSFS_REPO=%s\n' "${SUSFS_REPO:-unknown}"
     printf 'SUSFS_BRANCH=%s\n' "${SUSFS_BRANCH:-unknown}"
     printf 'SUSFS_SHA=%s\n' "${SUSFS_SHA}"
