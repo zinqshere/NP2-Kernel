@@ -177,6 +177,7 @@ jobs:
           rm -rf "$ANYKERNEL_DIR/.git"
 
       - name: Fetch latest KernelSU-Next
+        id: fetch_ksun
         env:
           SUSFS_SUPPORT: ${{ inputs.susfs_support }}
         run: |
@@ -196,6 +197,9 @@ jobs:
           fi
 
           # Log the exact revision fetched so each build can be reproduced/debugged.
+          ksun_branch="$(git -C KernelSU-Next branch --show-current)"
+          [ -n "$ksun_branch" ] || ksun_branch="detached"
+          echo "branch=$ksun_branch" >> "$GITHUB_OUTPUT"
           echo "KernelSU-Next commit: $(git -C KernelSU-Next rev-parse --short HEAD)"
           git -C KernelSU-Next rev-parse HEAD
 
@@ -299,7 +303,7 @@ jobs:
           KERNEL_SOURCE_REPO: ${{ inputs.kernel_repo || 'https://github.com/LineageOS/android_kernel_nothing_sm8475.git' }}
           KERNEL_SOURCE_BRANCH: ${{ inputs.kernel_branch || 'lineage-23.2' }}
           KERNELSU_NEXT_REPO: ${{ inputs.susfs_support && 'https://github.com/pershoot/KernelSU-Next.git' || 'https://github.com/KernelSU-Next/KernelSU-Next.git' }}
-          KERNELSU_NEXT_BRANCH: ${{ inputs.susfs_support && 'dev-susfs' || 'default' }}
+          KERNELSU_NEXT_BRANCH: ${{ steps.fetch_ksun.outputs.branch }}
           SUSFS_REPO: 'https://gitlab.com/simonpunk/susfs4ksu.git'
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android13-5.10' }}
           BUILD_REPO_SHA: ${{ github.sha }}
