@@ -355,14 +355,16 @@ jobs:
           set -euo pipefail
           zip_path="kernel-${KERNEL_TYPE}-NP2-KSUN.zip"
           manifest="$KERNEL_DIR/out/kernel-version.txt"
-          expected_release="$(sed -n 's/^KERNELRELEASE=//p' "$manifest")"
-          packaged_manifest="$(unzip -p "$zip_path" kernel-version.txt)"
-          packaged_release="$(printf '%s\n' "$packaged_manifest" | sed -n 's/^KERNELRELEASE=//p')"
-          if [ -z "$packaged_release" ] || [ "$packaged_release" != "$expected_release" ]; then
-            echo "::error::Packaged kernel-version.txt mismatch (expected: $expected_release, got: $packaged_release)" >&2
+          if ! unzip -Z1 "$zip_path" | grep -Fxq 'kernel-version.txt'; then
+            echo "::error::kernel-version.txt is missing from $zip_path" >&2
             exit 1
           fi
-          echo "Verified packaged manifest in $zip_path: KERNELRELEASE=$packaged_release"
+          packaged_manifest="$(unzip -p "$zip_path" kernel-version.txt)"
+          if ! diff -u "$manifest" <(printf '%s\n' "$packaged_manifest"); then
+            echo "::error::Packaged provenance manifest differs from the build manifest" >&2
+            exit 1
+          fi
+          echo "Verified complete packaged provenance manifest in $zip_path"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
