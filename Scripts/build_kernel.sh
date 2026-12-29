@@ -11,8 +11,9 @@ export KBUILD_BUILD_TIMESTAMP="${KBUILD_BUILD_TIMESTAMP:-$(date -u '+%a %b %d %H
 defconfig_targets=()
 defconfig_paths=()
 if [ -n "${DEFCONFIG:-}" ]; then
-  for def in ${DEFCONFIG}; do
-    if echo "${def}" | grep -q '^/'; then
+  read -r -a defconfig_list <<< "${DEFCONFIG}"
+  for def in "${defconfig_list[@]}"; do
+    if [[ "${def}" == /* ]]; then
       def_path="${def#/}"
     else
       def_path="arch/arm64/configs/${def}"
@@ -38,13 +39,10 @@ if [ "${#defconfig_targets[@]}" -lt 1 ]; then
   exit 1
 fi
 
-# Remove stale generated Kbuild metadata from the dedicated output directory.
-# MAKE_ARGS includes O=out, so source configuration and applied patches remain intact.
-make ${MAKE_ARGS} mrproper
-
 frags=()
 if [ -n "${DEFCONFIG_FRAGS:-}" ]; then
-  for frag in ${DEFCONFIG_FRAGS}; do
+  read -r -a frag_list <<< "${DEFCONFIG_FRAGS}"
+  for frag in "${frag_list[@]}"; do
     if [ -f "${frag}" ]; then
       frags+=("${frag}")
     elif [ -f "arch/arm64/configs/${frag}" ]; then
@@ -152,7 +150,7 @@ fi
 echo "Verified kernel release: ${EXPECTED_RELEASE}"
 echo "Kernel build timestamp: ${KBUILD_BUILD_TIMESTAMP}"
 
-JOBS=$(( $(nproc) / 2 ))
+JOBS="${JOBS:-$(nproc)}"
 [ "${JOBS}" -lt 1 ] && JOBS=1
 make -j"${JOBS}" ${MAKE_ARGS} Image KCFLAGS="-Wno-error"
 
@@ -179,12 +177,25 @@ fi
 echo "Verified Image banner release: ${EXPECTED_RELEASE}"
 echo "Verified Image UTS version: ${EXPECTED_UTS_VERSION}"
 
-# Keep a machine-readable release record with the build output. The
+# Keep a machine-readable provenance manifest with the build output. The
 # release was already verified against utsrelease.h and the built Image.
+KERNEL_SOURCE_SHA="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
+KERNELSU_NEXT_SHA="$(git -C KernelSU-Next rev-parse HEAD 2>/dev/null || echo unknown)"
 VERSION_MANIFEST="out/kernel-version.txt"
 {
   printf 'KERNELRELEASE=%s\n' "${EXPECTED_RELEASE}"
   printf 'UTS_VERSION=%s\n' "${EXPECTED_UTS_VERSION}"
-  printf 'KERNEL_SOURCE=%s\n' "$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
-  printf 'LOCALVERSION=%s\n' "${LOCALVERSION-}"
+  printf 'KERNEL_SOURCE_REPO=%s\n' "${KERNEL_SOURCE_REPO:-unknown}"
+  printf 'KERNEL_SOURCE_BRANCH=%s\n' "${KERNEL_SOURCE_BRANCH:-unknown}"
+  printf 'KERNEL_SOURCE_SHA=%s\n' "${KERNEL_SOURCE_SHA}"
+  printf 'KERNELSU_NEXT_REPO=%s\n' "${KERNELSU_NEXT_REPO:-unknown}"
+  printf 'KERNELSU_NEXT_BRANCH=%s\n' "${KERNELSU_NEXT_BRANCH:-unknown}"
+  printf 'KERNELSU_NEXT_SHA=%s\n' "${KERNELSU_NEXT_SHA}"
+  if [ "${SUSFS_SUPPORT:-false}" = "true" ]; then
+    SUSFS_SHA="$(git -C ../susfs4ksu rev-parse HEAD 2>/dev/null || echo unknown)"
+    printf 'SUSFS_REPO=%s\n' "${SUSFS_REPO:-unknown}"
+    printf 'SUSFS_BRANCH=%s\n' "${SUSFS_BRANCH:-unknown}"
+    printf 'SUSFS_SHA=%s\n' "${SUSFS_SHA}"
+  fi
+  printf 'BUILD_REPO_SHA=%s\n' "${BUILD_REPO_SHA:-unknown}"
 } > "${VERSION_MANIFEST}"

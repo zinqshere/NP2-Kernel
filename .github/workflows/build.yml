@@ -1,8 +1,7 @@
 name: Build NP2 Kernel
 
 permissions:
-  contents: write
-  actions: write
+  contents: read
 
 on:
   workflow_dispatch:
@@ -46,17 +45,12 @@ on:
         description: 'Enable BBG support (Warning: May bootloop with ReSukiSU/SUSFS)'
         required: false
         type: boolean
-        default: true
+        default: false
       droidspaces_support:
         description: 'Enable Droidspaces support'
         required: false
         type: boolean
         default: true
-      susfs_force:
-        description: 'Force SUSFS patch apply (ignore failures)'
-        required: false
-        type: boolean
-        default: false
       kernel_type:
         description: 'Kernel type identifier (arter97, NothingOSS, LineageOS)'
         required: false
@@ -102,10 +96,6 @@ on:
         required: false
         type: boolean
         default: true
-      susfs_force:
-        required: false
-        type: boolean
-        default: false
       kernel_type:
         required: false
         type: string
@@ -152,6 +142,15 @@ jobs:
           sudo ln -sf $(which ccache) /usr/local/bin/ccache-bin/g++
           echo "/usr/local/bin/ccache-bin" >> $GITHUB_PATH
 
+      - name: Restore CCache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ runner.os }}-${{ inputs.kernel_type || 'LineageOS' }}-${{ inputs.kernel_branch || 'lineage-23.2' }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ inputs.kernel_type || 'LineageOS' }}-${{ inputs.kernel_branch || 'lineage-23.2' }}-
+            ccache-${{ runner.os }}-${{ inputs.kernel_type || 'LineageOS' }}-
+
       - name: Setup CCache
         run: |
           mkdir -p "$CCACHE_DIR"
@@ -169,14 +168,17 @@ jobs:
           done
 
       - name: Clone sources
+        env:
+          KERNEL_BRANCH: ${{ inputs.kernel_branch || 'lineage-23.2' }}
+          KERNEL_REPO: ${{ inputs.kernel_repo || 'https://github.com/LineageOS/android_kernel_nothing_sm8475.git' }}
         run: |
-          git clone --depth=1 -b "${{ inputs.kernel_branch || 'lineage-23.2' }}" \
-            "${{ inputs.kernel_repo || 'https://github.com/LineageOS/android_kernel_nothing_sm8475.git' }}" \
-            "$KERNEL_DIR"
+          git clone --depth=1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" "$KERNEL_DIR"
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git "$ANYKERNEL_DIR"
           rm -rf "$ANYKERNEL_DIR/.git"
 
       - name: Fetch latest KernelSU-Next
+        env:
+          SUSFS_SUPPORT: ${{ inputs.susfs_support }}
         run: |
           set -euo pipefail
           cd "$KERNEL_DIR"
@@ -187,7 +189,7 @@ jobs:
           # Fetch the latest commit on the appropriate branch at workflow run time.
           # Keep the SUSFS-integrated fork when SUSFS is enabled; upstream KSUN does
           # not guarantee that its default branch includes this fork's SUSFS integration.
-          if [ "${{ inputs.susfs_support }}" = "true" ]; then
+          if [ "$SUSFS_SUPPORT" = "true" ]; then
             git clone --depth=1 -b dev-susfs https://github.com/pershoot/KernelSU-Next.git KernelSU-Next
           else
             git clone --depth=1 https://github.com/KernelSU-Next/KernelSU-Next.git KernelSU-Next
@@ -212,14 +214,18 @@ jobs:
 
       - name: Clone SUSFS
         if: ${{ inputs.susfs_support == true }}
+        env:
+          SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android13-5.10' }}
         run: |
-          git clone --depth=1 -b "${{ inputs.susfs_branch || 'gki-android13-5.10' }}" \
+          git clone --depth=1 -b "$SUSFS_BRANCH" \
             https://gitlab.com/simonpunk/susfs4ksu.git
 
       - name: Apply extra patches
         if: ${{ inputs.extra_patches_dir != '' }}
+        env:
+          EXTRA_PATCHES_DIR: ${{ inputs.extra_patches_dir }}
         run: |
-          patch_dir="$GITHUB_WORKSPACE/${{ inputs.extra_patches_dir }}"
+          patch_dir="$GITHUB_WORKSPACE/$EXTRA_PATCHES_DIR"
           if [ ! -d "$patch_dir" ]; then
             echo "Extra patches dir not found: $patch_dir" >&2
             exit 1
@@ -232,6 +238,8 @@ jobs:
 
       - name: Apply SUSFS patches
         if: ${{ inputs.susfs_support == true }}
+        env:
+          SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android13-5.10' }}
         run: |
           set -euo pipefail
           cd "$KERNEL_DIR"
@@ -247,7 +255,7 @@ jobs:
 
           cp ../susfs4ksu/kernel_patches/fs/* ./fs/
           cp ../susfs4ksu/kernel_patches/include/linux/* ./include/linux/
-          susfs_patch="../susfs4ksu/kernel_patches/50_add_susfs_in_${{ inputs.susfs_branch || 'gki-android13-5.10' }}.patch"
+          susfs_patch="../susfs4ksu/kernel_patches/50_add_susfs_in_${SUSFS_BRANCH}.patch"
           if [ ! -s "$susfs_patch" ]; then
             echo "::error::Missing kernel SUSFS patch: $susfs_patch" >&2
             exit 1
@@ -258,8 +266,12 @@ jobs:
       - name: Apply BBG patches
         if: ${{ inputs.bbg_support == true }}
         run: |
+          set -euo pipefail
           cd "$KERNEL_DIR"
-          wget -O- https://github.com/vc-teahouse/Baseband-guard/raw/main/setup.sh | bash
+          bbg_setup="$(mktemp)"
+          trap 'rm -f "$bbg_setup"' EXIT
+          curl -fsSL "https://github.com/vc-teahouse/Baseband-guard/raw/main/setup.sh" -o "$bbg_setup"
+          bash "$bbg_setup"
           sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' security/Kconfig
 
       - name: Prepare build scripts
@@ -280,11 +292,18 @@ jobs:
           fi
 
       - name: Build kernel
-        run: |
-          SUSFS_SUPPORT="${{ inputs.susfs_support }}" \
-          BBG_SUPPORT="${{ inputs.bbg_support }}" \
-          DROIDSPACES_SUPPORT="${{ inputs.droidspaces_support }}" \
-          Scripts/build_kernel.sh
+        env:
+          SUSFS_SUPPORT: ${{ inputs.susfs_support }}
+          BBG_SUPPORT: ${{ inputs.bbg_support }}
+          DROIDSPACES_SUPPORT: ${{ inputs.droidspaces_support }}
+          KERNEL_SOURCE_REPO: ${{ inputs.kernel_repo || 'https://github.com/LineageOS/android_kernel_nothing_sm8475.git' }}
+          KERNEL_SOURCE_BRANCH: ${{ inputs.kernel_branch || 'lineage-23.2' }}
+          KERNELSU_NEXT_REPO: ${{ inputs.susfs_support && 'https://github.com/pershoot/KernelSU-Next.git' || 'https://github.com/KernelSU-Next/KernelSU-Next.git' }}
+          KERNELSU_NEXT_BRANCH: ${{ inputs.susfs_support && 'dev-susfs' || 'default' }}
+          SUSFS_REPO: 'https://gitlab.com/simonpunk/susfs4ksu.git'
+          SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android13-5.10' }}
+          BUILD_REPO_SHA: ${{ github.sha }}
+        run: Scripts/build_kernel.sh
 
       - name: Verify and publish kernel identity manifest
         run: |
@@ -321,8 +340,25 @@ jobs:
         run: ccache -s
 
       - name: Package AnyKernel3
+        env:
+          KERNEL_TYPE: ${{ inputs.kernel_type || 'LineageOS' }}
+        run: Scripts/package_anykernel.sh
+
+      - name: Verify packaged AnyKernel3 manifest
+        env:
+          KERNEL_TYPE: ${{ inputs.kernel_type || 'LineageOS' }}
         run: |
-          KERNEL_TYPE="${{ inputs.kernel_type || 'LineageOS' }}" Scripts/package_anykernel.sh
+          set -euo pipefail
+          zip_path="kernel-${KERNEL_TYPE}-NP2-KSUN.zip"
+          manifest="$KERNEL_DIR/out/kernel-version.txt"
+          expected_release="$(sed -n 's/^KERNELRELEASE=//p' "$manifest")"
+          packaged_manifest="$(unzip -p "$zip_path" kernel-version.txt)"
+          packaged_release="$(printf '%s\n' "$packaged_manifest" | sed -n 's/^KERNELRELEASE=//p')"
+          if [ -z "$packaged_release" ] || [ "$packaged_release" != "$expected_release" ]; then
+            echo "::error::Packaged kernel-version.txt mismatch (expected: $expected_release, got: $packaged_release)" >&2
+            exit 1
+          fi
+          echo "Verified packaged manifest in $zip_path: KERNELRELEASE=$packaged_release"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -335,7 +371,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: config-NP2-KSUN
+          name: config-${{ inputs.kernel_type || 'LineageOS' }}-NP2-KSUN
           path: kernel/out/.config
           retention-days: 1
 
@@ -358,5 +394,5 @@ jobs:
         if: always() && steps.collect_rej.outputs.found == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: rej-NP2-KSUN
+          name: rej-${{ inputs.kernel_type || 'LineageOS' }}-NP2-KSUN
           path: rej/
