@@ -150,9 +150,9 @@ fi
 echo "Verified kernel release: ${EXPECTED_RELEASE}"
 echo "Kernel build timestamp: ${KBUILD_BUILD_TIMESTAMP}"
 
-# Use half the available cores by default to avoid OOM during LTO linking
-# on memory-constrained GitHub-hosted runners.
-JOBS="${JOBS:-$(( $(nproc) / 2 ))}"
+# Use all available CPU cores by default. An explicit JOBS value can
+# still be supplied to limit parallelism when needed.
+JOBS="${JOBS:-$(nproc)}"
 [ "${JOBS}" -lt 1 ] && JOBS=1
 make -j"${JOBS}" ${MAKE_ARGS} Image KCFLAGS="-Wno-error"
 
