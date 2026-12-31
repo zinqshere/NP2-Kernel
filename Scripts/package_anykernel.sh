@@ -1,22 +1,33 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+: "${KERNEL_DIR:?KERNEL_DIR is required}"
+: "${ANYKERNEL_DIR:?ANYKERNEL_DIR is required}"
 
-if [ ! -f "${KERNEL_DIR}/out/arch/arm64/boot/Image" ]; then
-  echo "ERROR: kernel Image not found" >&2
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+IMAGE="${KERNEL_DIR}/out/arch/arm64/boot/Image"
+if [ ! -s "${IMAGE}" ]; then
+  echo "ERROR: kernel Image not found or empty: ${IMAGE}" >&2
   exit 1
 fi
 
-cp "${KERNEL_DIR}/out/arch/arm64/boot/Image" "${ANYKERNEL_DIR}/"
-cp "${KERNEL_DIR}/out/arch/arm64/boot/Image.gz" "${ANYKERNEL_DIR}/" 2>/dev/null || true
+cp "${IMAGE}" "${ANYKERNEL_DIR}/Image"
+if [ -f "${KERNEL_DIR}/out/arch/arm64/boot/Image.gz" ]; then
+  cp "${KERNEL_DIR}/out/arch/arm64/boot/Image.gz" "${ANYKERNEL_DIR}/Image.gz"
+else
+  rm -f "${ANYKERNEL_DIR}/Image.gz"
+fi
+
 if [ -f "${KERNEL_DIR}/out/kernel-version.txt" ]; then
-  cp "${KERNEL_DIR}/out/kernel-version.txt" "${ANYKERNEL_DIR}/"
+  cp "${KERNEL_DIR}/out/kernel-version.txt" "${ANYKERNEL_DIR}/kernel-version.txt"
 fi
 
 cp "${SCRIPT_DIR}/anykernel.sh" "${ANYKERNEL_DIR}/anykernel.sh"
+if [ ! -s "${ANYKERNEL_DIR}/anykernel.sh" ]; then
+  echo "ERROR: failed to stage anykernel.sh in ${ANYKERNEL_DIR}" >&2
+  exit 1
+fi
 
-cd "${ANYKERNEL_DIR}"
-KERNEL_TYPE="${KERNEL_TYPE:-LineageOS}"
-ZIP_NAME="kernel-${KERNEL_TYPE}-NP2-KSUN.zip"
-zip -r9 "../${ZIP_NAME}" ./*
+# The CI upload step uploads this directory itself, so the resulting
+# downloaded artifact is the flashable AnyKernel3 zip with no nested archive.
+echo "Staged AnyKernel3 files in ${ANYKERNEL_DIR} ($(du -sh "${ANYKERNEL_DIR}" | cut -f1))"

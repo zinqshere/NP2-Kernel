@@ -406,28 +406,25 @@ jobs:
         run: Scripts/package_anykernel.sh
 
       - name: Verify packaged AnyKernel3 manifest
-        env:
-          KERNEL_TYPE: ${{ inputs.kernel_type || 'LineageOS' }}
         run: |
           set -euo pipefail
-          zip_path="kernel-${KERNEL_TYPE}-NP2-KSUN.zip"
           manifest="$KERNEL_DIR/out/kernel-version.txt"
-          if ! unzip -Z1 "$zip_path" | grep -Fxq 'kernel-version.txt'; then
-            echo "::error::kernel-version.txt is missing from $zip_path" >&2
+          staged_manifest="$ANYKERNEL_DIR/kernel-version.txt"
+          if [ ! -s "$staged_manifest" ]; then
+            echo "::error::kernel-version.txt is missing from $ANYKERNEL_DIR" >&2
             exit 1
           fi
-          packaged_manifest="$(unzip -p "$zip_path" kernel-version.txt)"
-          if ! diff -u "$manifest" <(printf '%s\n' "$packaged_manifest"); then
-            echo "::error::Packaged provenance manifest differs from the build manifest" >&2
+          if ! diff -u "$manifest" "$staged_manifest"; then
+            echo "::error::Staged provenance manifest differs from the build manifest" >&2
             exit 1
           fi
-          echo "Verified complete packaged provenance manifest in $zip_path"
+          echo "Verified complete staged provenance manifest in $ANYKERNEL_DIR"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: kernel-${{ inputs.kernel_type || 'LineageOS' }}-NP2-KSUN
-          path: "kernel-${{ inputs.kernel_type || 'LineageOS' }}-NP2-KSUN.zip"
+          path: ${{ env.ANYKERNEL_DIR }}
           retention-days: 30
 
       - name: Upload .config for debugging

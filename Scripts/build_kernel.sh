@@ -1,7 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+: "${KERNEL_DIR:?KERNEL_DIR is required}"
+: "${MAKE_ARGS:?MAKE_ARGS is required}"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
 cd "${KERNEL_DIR}"
+
+die() {
+  echo "::error::$*" >&2
+  exit 1
+}
+
+SUSFS_SUPPORT="${SUSFS_SUPPORT:-false}"
+BBG_SUPPORT="${BBG_SUPPORT:-false}"
+DROIDSPACES_SUPPORT="${DROIDSPACES_SUPPORT:-false}"
 
 # Do not add a repository-specific LOCALVERSION suffix.
 # Let the selected upstream kernel tree generate its native release string.
@@ -13,16 +28,20 @@ defconfig_paths=()
 if [ -n "${DEFCONFIG:-}" ]; then
   read -r -a defconfig_list <<< "${DEFCONFIG}"
   for def in "${defconfig_list[@]}"; do
-    if [[ "${def}" == /* ]]; then
-      def_path="${def#/}"
-    else
-      def_path="arch/arm64/configs/${def}"
-    fi
+    case "${def}" in
+      /*) def_path="${def#/}" ;;
+      *)
+        if [ -f "arch/arm64/configs/${def}" ]; then
+          def_path="arch/arm64/configs/${def}"
+        elif [ -f "${def}" ]; then
+          def_path="${def}"
+        else
+          die "Defconfig path not found: ${def}"
+        fi
+        ;;
+    esac
 
-    if [ ! -f "${def_path}" ]; then
-      echo "Defconfig path not found: ${def_path}" >&2
-      exit 1
-    fi
+    [ -f "${def_path}" ] || die "Defconfig path not found: ${def_path}"
 
     def_target="$(basename "${def_path}")"
     if [ "${def_path}" != "arch/arm64/configs/${def_target}" ]; then
@@ -35,22 +54,36 @@ if [ -n "${DEFCONFIG:-}" ]; then
 fi
 
 if [ "${#defconfig_targets[@]}" -lt 1 ]; then
-  echo "No defconfig provided" >&2
-  exit 1
+  die "No defconfig provided (set DEFCONFIG)"
 fi
 
 frags=()
 if [ -n "${DEFCONFIG_FRAGS:-}" ]; then
   read -r -a frag_list <<< "${DEFCONFIG_FRAGS}"
   for frag in "${frag_list[@]}"; do
-    if [ -f "${frag}" ]; then
-      frags+=("${frag}")
-    elif [ -f "arch/arm64/configs/${frag}" ]; then
-      frags+=("arch/arm64/configs/${frag}")
-    else
-      echo "Skipping missing defconfig fragment: ${frag}"
-    fi
+    case "${frag}" in
+      /*) frag_path="${frag#/}" ;;
+      *)
+        if [ -f "${frag}" ]; then
+          frag_path="${frag}"
+        elif [ -f "arch/arm64/configs/${frag}" ]; then
+          frag_path="arch/arm64/configs/${frag}"
+        else
+          die "Defconfig fragment not found: ${frag}"
+        fi
+        ;;
+    esac
+
+    [ -f "${frag_path}" ] || die "Defconfig fragment not found: ${frag_path}"
+    frags+=("${frag_path}")
   done
+fi
+
+droidspaces_frags=()
+if [ "${DROIDSPACES_SUPPORT}" = "true" ]; then
+  frag="${REPO_ROOT}/patches/droidspaces/droidspaces_defconfig.fragment"
+  [ -f "${frag}" ] || die "Droidspaces fragment not found: ${frag}"
+  droidspaces_frags+=("${frag}")
 fi
 
 # Remove all generated output before configuring. This prevents stale
@@ -66,74 +99,70 @@ fi
 if [ "${#frags[@]}" -gt 0 ]; then
   merge_frags+=("${frags[@]}")
 fi
-
-if [ "${#merge_frags[@]}" -gt 0 ]; then
-  if [ -x "scripts/kconfig/merge_config.sh" ]; then
-    scripts/kconfig/merge_config.sh -m -O out out/.config "${merge_frags[@]}"
-  else
-    echo "merge_config.sh not found; cannot apply defconfig fragments" >&2
-    exit 1
-  fi
+if [ "${#droidspaces_frags[@]}" -gt 0 ]; then
+  merge_frags+=("${droidspaces_frags[@]}")
 fi
 
-EXTRA_CFG="out/ci-extra.config"
-: > "${EXTRA_CFG}"
-echo "CONFIG_KSU=y" >> "${EXTRA_CFG}"
+if [ "${#merge_frags[@]}" -gt 0 ]; then
+  if [ ! -x "scripts/kconfig/merge_config.sh" ]; then
+    die "scripts/kconfig/merge_config.sh not found or not executable"
+  fi
+  scripts/kconfig/merge_config.sh -m -O out out/.config "${merge_frags[@]}"
+fi
+
+if [ ! -x "scripts/config" ]; then
+  die "scripts/config not found or not executable"
+fi
+
+requested_configs=("CONFIG_KSU=y" "CONFIG_KALLSYMS=y" "CONFIG_KALLSYMS_ALL=y" "CONFIG_KPROBES=y" "CONFIG_LTO_CLANG_THIN=y")
+scripts/config --file out/.config \
+  --enable KSU \
+  --enable KALLSYMS \
+  --enable KALLSYMS_ALL \
+  --enable KPROBES \
+  --enable LTO_CLANG_THIN \
+  --disable LTO_CLANG_FULL
 
 # KernelSU-Next exposes KSU as the driver Kconfig option.
 # When SUSFS is enabled, the workflow uses a SUSFS-integrated KernelSU-Next fork
 # and applies the matching external SUSFS kernel patch set.
 if [ "${SUSFS_SUPPORT}" = "true" ]; then
-  echo "CONFIG_KSU_SUSFS=y" >> "${EXTRA_CFG}"
+  scripts/config --file out/.config --enable KSU_SUSFS
+  requested_configs+=("CONFIG_KSU_SUSFS=y")
 fi
-
-echo "CONFIG_KALLSYMS=y" >> "${EXTRA_CFG}"
-echo "CONFIG_KALLSYMS_ALL=y" >> "${EXTRA_CFG}"
-echo "CONFIG_KPROBES=y" >> "${EXTRA_CFG}"
-
-# Prefer Thin LTO over Full LTO to prevent OOM/runner starvation during
-# `LTO vmlinux.o` on GitHub-hosted runners.
-echo "CONFIG_LTO_CLANG_THIN=y" >> "${EXTRA_CFG}"
-echo "# CONFIG_LTO_CLANG_FULL is not set" >> "${EXTRA_CFG}"
 
 if [ "${BBG_SUPPORT}" = "true" ]; then
-  echo "CONFIG_BBG=y" >> "${EXTRA_CFG}"
+  scripts/config --file out/.config --enable BBG
+  requested_configs+=("CONFIG_BBG=y")
 fi
 
-if [ "${DROIDSPACES_SUPPORT}" = "true" ]; then
-  echo "CONFIG_SYSVIPC=y
-CONFIG_POSIX_MQUEUE=y
-CONFIG_IPC_NS=y
-CONFIG_PID_NS=y
-CONFIG_DEVTMPFS=y
-CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y
-CONFIG_USER_NS=y
-CONFIG_NETFILTER_XT_TARGET_REJECT=y
-CONFIG_NETFILTER_XT_TARGET_LOG=y
-CONFIG_NETFILTER_XT_MATCH_RECENT=y
-CONFIG_IP_SET=y
-CONFIG_IP_SET_HASH_IP=y
-CONFIG_IP_SET_HASH_NET=y
-CONFIG_NETFILTER_XT_SET=y
-CONFIG_TMPFS_POSIX_ACL=y
-CONFIG_TMPFS_XATTR=y" >> "${EXTRA_CFG}"
-fi
+# Verify every option declared by the merged Droidspaces fragments so the
+# fragments remain the single source of truth.
+for frag in "${droidspaces_frags[@]}"; do
+  while IFS= read -r line || [ -n "${line}" ]; do
+    if [[ "${line}" =~ ^CONFIG_[A-Za-z0-9_]+=y$ ]]; then
+      requested_configs+=("${line}")
+    fi
+  done < "${frag}"
+done
 
-cat "${EXTRA_CFG}" >> out/.config
 if [ -f version ]; then
   cp version out/version
 fi
 make ${MAKE_ARGS} olddefconfig
 
-# Fail early if Kconfig silently disabled KSU or a requested SUSFS option.
-if ! grep -q '^CONFIG_KSU=y$' out/.config; then
-  echo "::error::CONFIG_KSU=y did not survive olddefconfig" >&2
-  exit 1
-fi
-if [ "${SUSFS_SUPPORT}" = "true" ] && ! grep -q '^CONFIG_KSU_SUSFS=y$' out/.config; then
-  echo "::error::SUSFS was requested but CONFIG_KSU_SUSFS=y is absent after olddefconfig. Refusing to package a kernel without built-in SUSFS." >&2
-  exit 1
-fi
+require_config() {
+  local expected="$1"
+  if ! grep -Fqx "${expected}" out/.config; then
+    echo "Requested configuration options:" >&2
+    printf '  %s\n' "${requested_configs[@]}" >&2
+    die "Required config not set after olddefconfig: ${expected}"
+  fi
+}
+
+for requested in "${requested_configs[@]}"; do
+  require_config "${requested}"
+done
 
 # Keep the upstream scripts/setlocalversion implementation unchanged.
 # Kbuild will generate the native SCM suffix from the selected source tree.
