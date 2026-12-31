@@ -28,6 +28,24 @@ if [ ! -s "${ANYKERNEL_DIR}/anykernel.sh" ]; then
   exit 1
 fi
 
+# Keep the installer identity aligned with the root driver used for this build.
+case "${ROOT_SOLUTION:-kernelsu-next}" in
+  kernelsu-next) ROOT_SOLUTION_LABEL="KernelSU-Next" ;;
+  bakasu) ROOT_SOLUTION_LABEL="BakaSU" ;;
+  *) echo "ERROR: unsupported ROOT_SOLUTION: ${ROOT_SOLUTION}" >&2; exit 1 ;;
+esac
+
+if [ "$(grep -c '^kernel.string=' "${ANYKERNEL_DIR}/anykernel.sh")" -ne 1 ]; then
+  echo "ERROR: expected exactly one kernel.string entry in staged anykernel.sh" >&2
+  exit 1
+fi
+sed -i "s/^kernel.string=.*/kernel.string=NP2 Kernel - ${ROOT_SOLUTION_LABEL}/" "${ANYKERNEL_DIR}/anykernel.sh"
+if ! grep -Fxq "kernel.string=NP2 Kernel - ${ROOT_SOLUTION_LABEL}" "${ANYKERNEL_DIR}/anykernel.sh"; then
+  echo "ERROR: failed to set AnyKernel identity for ${ROOT_SOLUTION_LABEL}" >&2
+  exit 1
+fi
+echo "Verified AnyKernel installer identity: NP2 Kernel - ${ROOT_SOLUTION_LABEL}"
+
 # The CI upload step uploads this directory itself, so the resulting
 # downloaded artifact is the flashable AnyKernel3 zip with no nested archive.
 echo "Staged AnyKernel3 files in ${ANYKERNEL_DIR} ($(du -sh "${ANYKERNEL_DIR}" | cut -f1))"
