@@ -127,7 +127,15 @@ scripts/config --file out/.config \
 # When SUSFS is enabled, the workflow verifies driver-side support and applies
 # the matching external kernel-side SUSFS patch set.
 if [ "${SUSFS_SUPPORT}" = "true" ]; then
-  scripts/config --file out/.config --enable KSU_SUSFS
+  if [ "${ROOT_SOLUTION:-kernelsu-next}" = "bakasu" ]; then
+    # In BakaSU, KSU_SUSFS is a mutually-exclusive member of the hook-method choice.
+    scripts/config --file out/.config \
+      --disable KSU_TRACEPOINT_HOOK \
+      --disable KSU_MANUAL_HOOK \
+      --enable KSU_SUSFS
+  else
+    scripts/config --file out/.config --enable KSU_SUSFS
+  fi
   requested_configs+=("CONFIG_KSU_SUSFS=y")
 fi
 

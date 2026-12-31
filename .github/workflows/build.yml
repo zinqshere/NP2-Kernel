@@ -292,14 +292,6 @@ jobs:
           grep -q 'source "drivers/kernelsu/Kconfig"' "$DRIVER_DIR/Kconfig" || \
             sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' "$DRIVER_DIR/Kconfig"
 
-      - name: Normalize BakaSU SUSFS Kconfig placement
-        if: ${{ inputs.root_solution == 'bakasu' && inputs.susfs_support == true }}
-        env:
-          ROOT_SOLUTION_DIR: ${{ steps.fetch_root.outputs.dir }}
-        run: |
-          set -euo pipefail
-          python3 Scripts/normalize_bakasu_kconfig.py "$KERNEL_DIR/$ROOT_SOLUTION_DIR/kernel/Kconfig"
-
       - name: Clone SUSFS
         if: ${{ inputs.susfs_support == true }}
         env:
