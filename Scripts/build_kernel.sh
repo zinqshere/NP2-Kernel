@@ -123,9 +123,9 @@ scripts/config --file out/.config \
   --enable LTO_CLANG_THIN \
   --disable LTO_CLANG_FULL
 
-# KernelSU-Next exposes KSU as the driver Kconfig option.
-# When SUSFS is enabled, the workflow uses a SUSFS-integrated KernelSU-Next fork
-# and applies the matching external SUSFS kernel patch set.
+# The selected root driver exposes KSU as the driver Kconfig option.
+# When SUSFS is enabled, the workflow verifies driver-side support and applies
+# the matching external kernel-side SUSFS patch set.
 if [ "${SUSFS_SUPPORT}" = "true" ]; then
   scripts/config --file out/.config --enable KSU_SUSFS
   requested_configs+=("CONFIG_KSU_SUSFS=y")
@@ -215,10 +215,15 @@ echo "Verified Image UTS version: ${EXPECTED_UTS_VERSION}"
 
 # Keep a machine-readable provenance manifest with the build output. The
 # release was already verified against utsrelease.h and the built Image.
-KSU_DIR="${KSU_DIR:-KernelSU-Next}"
 ROOT_SOLUTION="${ROOT_SOLUTION:-kernelsu-next}"
+case "${ROOT_SOLUTION}" in
+  kernelsu-next) DEFAULT_ROOT_SOLUTION_DIR="KernelSU-Next" ;;
+  bakasu) DEFAULT_ROOT_SOLUTION_DIR="KernelSU" ;;
+  *) die "Unsupported ROOT_SOLUTION: ${ROOT_SOLUTION}" ;;
+esac
+ROOT_SOLUTION_DIR="${ROOT_SOLUTION_DIR:-${DEFAULT_ROOT_SOLUTION_DIR}}"
 KERNEL_SOURCE_SHA="$(git rev-parse HEAD)"
-KERNELSU_NEXT_SHA="$(git -C "${KSU_DIR}" rev-parse HEAD)"
+ROOT_SOLUTION_SHA="$(git -C "${ROOT_SOLUTION_DIR}" rev-parse HEAD)"
 BUILD_REPO_SHA="${BUILD_REPO_SHA:-}"
 
 validate_sha() {
@@ -230,11 +235,11 @@ validate_sha() {
 }
 
 validate_sha KERNEL_SOURCE_SHA "$KERNEL_SOURCE_SHA"
-validate_sha KERNELSU_NEXT_SHA "$KERNELSU_NEXT_SHA"
+validate_sha ROOT_SOLUTION_SHA "$ROOT_SOLUTION_SHA"
 validate_sha BUILD_REPO_SHA "$BUILD_REPO_SHA"
 
-KERNELSU_NEXT_BRANCH="${KERNELSU_NEXT_BRANCH:-$(git -C "${KSU_DIR}" branch --show-current)}"
-[ -n "$KERNELSU_NEXT_BRANCH" ] || KERNELSU_NEXT_BRANCH="detached"
+ROOT_SOLUTION_BRANCH="${ROOT_SOLUTION_BRANCH:-$(git -C "${ROOT_SOLUTION_DIR}" branch --show-current)}"
+[ -n "$ROOT_SOLUTION_BRANCH" ] || ROOT_SOLUTION_BRANCH="detached"
 VERSION_MANIFEST="out/kernel-version.txt"
 {
   printf 'KERNELRELEASE=%s\n' "${EXPECTED_RELEASE}"
@@ -243,9 +248,9 @@ VERSION_MANIFEST="out/kernel-version.txt"
   printf 'KERNEL_SOURCE_REPO=%s\n' "${KERNEL_SOURCE_REPO:-unknown}"
   printf 'KERNEL_SOURCE_BRANCH=%s\n' "${KERNEL_SOURCE_BRANCH:-unknown}"
   printf 'KERNEL_SOURCE_SHA=%s\n' "${KERNEL_SOURCE_SHA}"
-  printf 'KERNELSU_NEXT_REPO=%s\n' "${KERNELSU_NEXT_REPO:-unknown}"
-  printf 'KERNELSU_NEXT_BRANCH=%s\n' "${KERNELSU_NEXT_BRANCH:-unknown}"
-  printf 'KERNELSU_NEXT_SHA=%s\n' "${KERNELSU_NEXT_SHA}"
+  printf 'ROOT_SOLUTION_REPO=%s\n' "${ROOT_SOLUTION_REPO:-unknown}"
+  printf 'ROOT_SOLUTION_BRANCH=%s\n' "${ROOT_SOLUTION_BRANCH:-unknown}"
+  printf 'ROOT_SOLUTION_SHA=%s\n' "${ROOT_SOLUTION_SHA}"
   if [ "${SUSFS_SUPPORT:-false}" = "true" ]; then
     SUSFS_SHA="$(git -C ../susfs4ksu rev-parse HEAD)"
     validate_sha SUSFS_SHA "$SUSFS_SHA"

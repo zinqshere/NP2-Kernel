@@ -29,8 +29,8 @@ on:
         required: false
         type: string
         default: ''
-      kernelsu_next_commit:
-        description: 'Optional exact 40-character KernelSU-Next or BakaSU commit SHA'
+      root_solution_commit:
+        description: 'Optional exact 40-character root-solution commit SHA'
         required: false
         type: string
         default: ''
@@ -98,7 +98,7 @@ on:
         required: false
         type: string
         default: ''
-      kernelsu_next_commit:
+      root_solution_commit:
         required: false
         type: string
         default: ''
@@ -225,12 +225,12 @@ jobs:
           fi
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git "$ANYKERNEL_DIR"
           rm -rf "$ANYKERNEL_DIR/.git"
-      - name: Fetch latest root solution
-        id: fetch_ksun
+      - name: Fetch selected root solution
+        id: fetch_root
         env:
           ROOT_SOLUTION: ${{ inputs.root_solution || 'kernelsu-next' }}
           SUSFS_SUPPORT: ${{ inputs.susfs_support }}
-          KERNELSU_NEXT_COMMIT: ${{ inputs.kernelsu_next_commit }}
+          ROOT_SOLUTION_COMMIT: ${{ inputs.root_solution_commit }}
         run: |
           set -euo pipefail
           cd "$KERNEL_DIR"
@@ -240,21 +240,21 @@ jobs:
 
           case "$ROOT_SOLUTION" in
             kernelsu-next)
-              ksun_dir="KernelSU-Next"
+              root_dir="KernelSU-Next"
               if [ "$SUSFS_SUPPORT" = "true" ]; then
-                ksun_repo="https://github.com/pershoot/KernelSU-Next.git"
-                ksun_branch="dev-susfs"
+                root_repo="https://github.com/pershoot/KernelSU-Next.git"
+                root_branch="dev-susfs"
               else
-                ksun_repo="https://github.com/KernelSU-Next/KernelSU-Next.git"
-                ksun_branch="$(git ls-remote --symref "$ksun_repo" HEAD | awk '/^ref:/ {sub("refs/heads/", "", $2); print $2; exit}')"
-                [ -n "$ksun_branch" ] || { echo "::error::Could not resolve upstream KernelSU-Next default branch" >&2; exit 1; }
+                root_repo="https://github.com/KernelSU-Next/KernelSU-Next.git"
+                root_branch="$(git ls-remote --symref "$root_repo" HEAD | awk '/^ref:/ {sub("refs/heads/", "", $2); print $2; exit}')"
+                [ -n "$root_branch" ] || { echo "::error::Could not resolve upstream KernelSU-Next default branch" >&2; exit 1; }
               fi
               ;;
             bakasu)
-              ksun_dir="KernelSU"
-              ksun_repo="https://github.com/Baka-SU/BakaSU.git"
-              ksun_branch="$(git ls-remote --symref "$ksun_repo" HEAD | awk '/^ref:/ {sub("refs/heads/", "", $2); print $2; exit}')"
-              [ -n "$ksun_branch" ] || ksun_branch="main"
+              root_dir="KernelSU"
+              root_repo="https://github.com/Baka-SU/BakaSU.git"
+              root_branch="$(git ls-remote --symref "$root_repo" HEAD | awk '/^ref:/ {sub("refs/heads/", "", $2); print $2; exit}')"
+              [ -n "$root_branch" ] || root_branch="main"
               ;;
             *)
               echo "::error::Unsupported root_solution: $ROOT_SOLUTION (expected kernelsu-next or bakasu)" >&2
@@ -262,22 +262,22 @@ jobs:
               ;;
           esac
 
-          git clone --depth=1 -b "$ksun_branch" "$ksun_repo" "$ksun_dir"
-          if [ -n "$KERNELSU_NEXT_COMMIT" ]; then
-            if [[ ! "$KERNELSU_NEXT_COMMIT" =~ ^[0-9a-fA-F]{40}$ ]]; then
-              echo "::error::kernelsu_next_commit must be a full 40-character Git SHA" >&2
+          git clone --depth=1 -b "$root_branch" "$root_repo" "$root_dir"
+          if [ -n "$ROOT_SOLUTION_COMMIT" ]; then
+            if [[ ! "$ROOT_SOLUTION_COMMIT" =~ ^[0-9a-fA-F]{40}$ ]]; then
+              echo "::error::root_solution_commit must be a full 40-character Git SHA" >&2
               exit 1
             fi
-            git -C "$ksun_dir" fetch --depth=1 origin "$KERNELSU_NEXT_COMMIT"
-            git -C "$ksun_dir" checkout --detach FETCH_HEAD
+            git -C "$root_dir" fetch --depth=1 origin "$ROOT_SOLUTION_COMMIT"
+            git -C "$root_dir" checkout --detach FETCH_HEAD
           fi
 
           # Record the source repo/branch/dir even when a pinned commit is checked out detached.
-          echo "repo=$ksun_repo" >> "$GITHUB_OUTPUT"
-          echo "branch=$ksun_branch" >> "$GITHUB_OUTPUT"
-          echo "dir=$ksun_dir" >> "$GITHUB_OUTPUT"
-          echo "$ROOT_SOLUTION commit: $(git -C "$ksun_dir" rev-parse --short HEAD)"
-          git -C "$ksun_dir" rev-parse HEAD
+          echo "repo=$root_repo" >> "$GITHUB_OUTPUT"
+          echo "branch=$root_branch" >> "$GITHUB_OUTPUT"
+          echo "dir=$root_dir" >> "$GITHUB_OUTPUT"
+          echo "$ROOT_SOLUTION commit: $(git -C "$root_dir" rev-parse --short HEAD)"
+          git -C "$root_dir" rev-parse HEAD
 
           # Wire the selected root solution into the kernel's driver build and Kconfig.
           DRIVER_DIR="$PWD/drivers"
@@ -286,11 +286,19 @@ jobs:
             exit 1
           fi
 
-          ln -sfn "$(realpath --relative-to="$DRIVER_DIR" "$PWD/$ksun_dir/kernel")" "$DRIVER_DIR/kernelsu"
+          ln -sfn "$(realpath --relative-to="$DRIVER_DIR" "$PWD/$root_dir/kernel")" "$DRIVER_DIR/kernelsu"
           grep -qE '^[[:space:]]*obj-\$(CONFIG_KSU)[[:space:]]*+=' "$DRIVER_DIR/Makefile" || \
             printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> "$DRIVER_DIR/Makefile"
           grep -q 'source "drivers/kernelsu/Kconfig"' "$DRIVER_DIR/Kconfig" || \
             sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' "$DRIVER_DIR/Kconfig"
+
+      - name: Normalize BakaSU SUSFS Kconfig placement
+        if: ${{ inputs.root_solution == 'bakasu' && inputs.susfs_support == true }}
+        env:
+          ROOT_SOLUTION_DIR: ${{ steps.fetch_root.outputs.dir }}
+        run: |
+          set -euo pipefail
+          python3 Scripts/normalize_bakasu_kconfig.py "$KERNEL_DIR/$ROOT_SOLUTION_DIR/kernel/Kconfig"
 
       - name: Clone SUSFS
         if: ${{ inputs.susfs_support == true }}
@@ -330,19 +338,18 @@ jobs:
         if: ${{ inputs.susfs_support == true }}
         env:
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android13-5.10' }}
-          KSU_DIR: ${{ steps.fetch_ksun.outputs.dir }}
+          ROOT_SOLUTION_DIR: ${{ steps.fetch_root.outputs.dir }}
         run: |
           set -euo pipefail
           cd "$KERNEL_DIR"
 
-          # Both KernelSU-Next (dev-susfs) and BakaSU already include the
-          # root-driver-side SUSFS integration (CONFIG_KSU_SUSFS). Do not apply
-          # the legacy 10_enable patch; only apply the kernel-side SUSFS patch.
-          if ! grep -qE '^[[:space:]]*config KSU_SUSFS$' "$KSU_DIR/kernel/Kconfig"; then
-            echo "::error::Selected root tree ($KSU_DIR) does not define CONFIG_KSU_SUSFS; refusing partial SUSFS integration." >&2
+          # Both supported root drivers must provide CONFIG_KSU_SUSFS themselves.
+          # Do not apply the legacy 10_enable patch; only apply the kernel-side SUSFS patch.
+          if ! grep -qE '^[[:space:]]*config KSU_SUSFS$' "$ROOT_SOLUTION_DIR/kernel/Kconfig"; then
+            echo "::error::Selected root tree ($ROOT_SOLUTION_DIR) does not define CONFIG_KSU_SUSFS; refusing partial SUSFS integration." >&2
             exit 1
           fi
-          echo "Verified CONFIG_KSU_SUSFS is defined in the pre-integrated $KSU_DIR tree."
+          echo "Verified CONFIG_KSU_SUSFS is defined in the pre-integrated $ROOT_SOLUTION_DIR tree."
 
           cp ../susfs4ksu/kernel_patches/fs/* ./fs/
           cp ../susfs4ksu/kernel_patches/include/linux/* ./include/linux/
@@ -385,14 +392,14 @@ jobs:
       - name: Build kernel
         env:
           ROOT_SOLUTION: ${{ inputs.root_solution || 'kernelsu-next' }}
-          KSU_DIR: ${{ steps.fetch_ksun.outputs.dir }}
+          ROOT_SOLUTION_DIR: ${{ steps.fetch_root.outputs.dir }}
           SUSFS_SUPPORT: ${{ inputs.susfs_support }}
           BBG_SUPPORT: ${{ inputs.bbg_support }}
           DROIDSPACES_SUPPORT: ${{ inputs.droidspaces_support }}
           KERNEL_SOURCE_REPO: ${{ inputs.kernel_repo || 'https://github.com/LineageOS/android_kernel_nothing_sm8475.git' }}
           KERNEL_SOURCE_BRANCH: ${{ inputs.kernel_branch || 'lineage-23.2' }}
-          KERNELSU_NEXT_REPO: ${{ steps.fetch_ksun.outputs.repo }}
-          KERNELSU_NEXT_BRANCH: ${{ steps.fetch_ksun.outputs.branch }}
+          ROOT_SOLUTION_REPO: ${{ steps.fetch_root.outputs.repo }}
+          ROOT_SOLUTION_BRANCH: ${{ steps.fetch_root.outputs.branch }}
           SUSFS_REPO: 'https://gitlab.com/simonpunk/susfs4ksu.git'
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android13-5.10' }}
           BUILD_REPO_SHA: ${{ github.sha }}
@@ -455,7 +462,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: kernel-${{ inputs.kernel_type || 'LineageOS' }}-NP2-KSUN
+          name: kernel-${{ inputs.kernel_type || 'LineageOS' }}-${{ inputs.root_solution || 'kernelsu-next' }}-NP2
           path: ${{ env.ANYKERNEL_DIR }}
           retention-days: 30
 
@@ -463,7 +470,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: config-${{ inputs.kernel_type || 'LineageOS' }}-NP2-KSUN
+          name: config-${{ inputs.kernel_type || 'LineageOS' }}-${{ inputs.root_solution || 'kernelsu-next' }}-NP2
           path: kernel/out/.config
           retention-days: 1
 
@@ -486,5 +493,5 @@ jobs:
         if: always() && steps.collect_rej.outputs.found == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: rej-${{ inputs.kernel_type || 'LineageOS' }}-NP2-KSUN
+          name: rej-${{ inputs.kernel_type || 'LineageOS' }}-${{ inputs.root_solution || 'kernelsu-next' }}-NP2
           path: rej/

@@ -2,6 +2,20 @@ name: Test All Builds
 
 on:
   workflow_dispatch:
+    inputs:
+      root_solution:
+        description: 'Root solution for all matrix builds'
+        required: true
+        type: choice
+        options:
+          - kernelsu-next
+          - bakasu
+        default: 'kernelsu-next'
+      root_solution_commit:
+        description: 'Optional exact 40-character root-solution commit SHA'
+        required: false
+        type: string
+        default: ''
 
 jobs:
   build:
@@ -50,6 +64,8 @@ jobs:
 
     uses: ./.github/workflows/build.yml
     with:
+      root_solution: ${{ inputs.root_solution || 'kernelsu-next' }}
+      root_solution_commit: ${{ inputs.root_solution_commit }}
       kernel_type: ${{ matrix.kernel_type }}
       kernel_repo: ${{ matrix.kernel_repo }}
       kernel_branch: ${{ matrix.kernel_branch }}

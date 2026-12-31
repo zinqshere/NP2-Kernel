@@ -1,54 +1,55 @@
-# NP² KernelSU-Next
+# NP² Kernel — Nothing Phone 2 (Pong)
 
-Custom Linux kernel build workflow for the **Nothing Phone (2) (Pong)**.
+Configurable GitHub Actions build system for flashable **Nothing Phone 2 (Pong)** kernel packages.
 
-This repository builds flashable AnyKernel3 ZIP packages from supported Nothing Phone 2 kernel source trees. Builds are driven by GitHub Actions and can integrate KernelSU-Next, SUSFS, optional Droidspaces-related configuration/patches, and optional Baseband Guard (BBG).
+The workflow supports two selectable root integrations:
+
+- **KernelSU-Next** (default)
+- **BakaSU**
+
+Both can be built with optional kernel-side **SUSFS** integration, subject to the selected kernel source and root-driver compatibility. Optional Droidspaces-related configuration/patches and Baseband Guard (BBG) are also supported.
 
 [![Build NP2 Kernel](https://github.com/zinqshere/NP2-KernelSU-Next/actions/workflows/build.yml/badge.svg)](https://github.com/zinqshere/NP2-KernelSU-Next/actions/workflows/build.yml)
 [![Test All Builds](https://github.com/zinqshere/NP2-KernelSU-Next/actions/workflows/build-all.yml/badge.svg)](https://github.com/zinqshere/NP2-KernelSU-Next/actions/workflows/build-all.yml)
 
 ## Downloads
 
-- **[Releases](https://github.com/zinqshere/NP2-KernelSU-Next/releases)** — published release packages, when available.
-- **[GitHub Actions](https://github.com/zinqshere/NP2-KernelSU-Next/actions)** — manually triggered builds and downloadable workflow artifacts.
+- [GitHub Actions](https://github.com/zinqshere/NP2-KernelSU-Next/actions) — manually triggered builds and artifacts.
+- [Releases](https://github.com/zinqshere/NP2-KernelSU-Next/releases) — published packages, when available.
 
-The build workflow uploads the kernel ZIP as an Actions artifact with a **30-day retention period**. A successful workflow run does not necessarily publish a GitHub Release.
+The workflow uploads the staged AnyKernel3 directory as an Actions artifact (30-day retention). A successful build does not automatically create a GitHub Release.
 
 ## Supported kernel sources
 
-The **Test All Builds** workflow runs these source/branch combinations:
-
-| Variant | Source repository | Branch |
+| Variant | Source | Default branch |
 | --- | --- | --- |
 | LineageOS | [LineageOS/android_kernel_nothing_sm8475](https://github.com/LineageOS/android_kernel_nothing_sm8475) | `lineage-23.2` |
 | NothingOSS | [NothingOSS/android_kernel_msm-5.10_nothing_sm8475](https://github.com/NothingOSS/android_kernel_msm-5.10_nothing_sm8475) | `sm8475/b/mr` |
 | arter97 | [arter97/android_kernel_nothing_sm8475](https://github.com/arter97/android_kernel_nothing_sm8475) | `master` |
 
-These variants use different source trees and configuration inputs. Select a build compatible with the ROM/kernel base installed on your device; do not assume the packages are interchangeable.
+These source trees have different configuration and patch requirements. Select a build that matches the ROM/kernel base on the device; do not assume variants are interchangeable.
 
-## Features and integrations
+## Root solutions
 
-- **[KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next)** — integrated into the kernel build. When SUSFS is enabled, the workflow uses the SUSFS-integrated [pershoot KernelSU-Next fork](https://github.com/pershoot/KernelSU-Next) on its `dev-susfs` branch. When SUSFS is disabled, it fetches upstream KernelSU-Next.
-- **[SUSFS](https://gitlab.com/simonpunk/susfs4ksu)** — optional kernel-side SUSFS support. The workflow checks that the selected KernelSU-Next tree exposes `CONFIG_KSU_SUSFS`, applies the matching SUSFS kernel patch, and fails rather than packaging a partially patched SUSFS build.
-- **Droidspaces-related configuration** — optional configuration flags and repository-managed patches. The all-build matrix enables this for LineageOS and NothingOSS and disables it for arter97.
-- **[Baseband Guard (BBG)](https://github.com/vc-teahouse/Baseband-guard)** — optional integration. The manually triggered workflow currently defaults BBG to enabled, while the all-build matrix disables it. The workflow warns that BBG may cause bootloops with ReSukiSU/SUSFS; enable it only if you understand and have tested the compatibility implications.
-- **Local patches** — selected through the `extra_patches_dir` workflow input. The all-build matrix uses `patches/droidspaces` for LineageOS/NothingOSS and `patches/arter97` for arter97.
+### KernelSU-Next
 
-### Kernel release identity and provenance
+When SUSFS is enabled, the workflow uses the SUSFS-integrated [pershoot KernelSU-Next fork](https://github.com/pershoot/KernelSU-Next) on `dev-susfs`. With SUSFS disabled, it fetches upstream [KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next).
 
-The build intentionally **does not append a repository-specific `-zinq` suffix**. It leaves upstream `scripts/setlocalversion` unchanged and lets Kbuild derive the release string from the selected source tree and its SCM state.
+### BakaSU
 
-Before compiling, the build script verifies that generated `utsrelease.h` agrees with `make kernelrelease`. After compiling, it checks that the kernel Image contains the expected Linux release banner and generated UTS version. The workflow validates the 5.10.x release family and rejects a `-zinq` suffix.
+The workflow fetches [BakaSU](https://github.com/Baka-SU/BakaSU) and wires its kernel driver into the selected kernel source. When SUSFS is enabled, a preparation step moves BakaSU's `KSU_SUSFS` Kconfig symbol outside the hook-method `choice`, keeping SUSFS independent of the syscall-hook selection. The build then verifies driver-side `CONFIG_KSU_SUSFS` and applies the matching kernel-side SUSFS patch.
 
-Each package contains `kernel-version.txt`, with the verified release and full 40-character Git SHAs for the kernel source, KernelSU-Next, the workflow repository, and SUSFS when enabled. SHA values are validated; a missing or malformed revision fails the build instead of producing misleading `unknown` provenance. The workflow compares the complete packaged manifest with the build output.
+This Kconfig normalization is performed only in the build workspace; it does not modify upstream BakaSU.
 
-Build inputs normally follow selected branch heads. The manual workflow exposes optional `kernel_commit`, `kernelsu_next_commit`, and `susfs_commit` inputs: supply a full 40-character Git SHA to pin the corresponding source checkout, or leave it empty to follow the selected branch. `susfs_commit` is used only when SUSFS is enabled. The KernelSU-Next source branch and SUSFS patch-selection branch remain selected by their normal inputs; pinning changes the checked-out revision, not the branch used to select the SUSFS patch. The full checked-out SHAs are recorded in `kernel-version.txt`.
+### SUSFS
 
-To inspect a package's provenance, extract `kernel-version.txt` from the AnyKernel3 ZIP. After flashing, compare its `KERNELRELEASE` value with `uname -r` on the device. This confirms release-string identity, not successful runtime compatibility by itself.
+SUSFS is optional. The workflow checks for driver-side `CONFIG_KSU_SUSFS`, applies the selected kernel-side patch from [susfs4ksu](https://gitlab.com/simonpunk/susfs4ksu), and fails if required configuration or patches are missing. Successful patch application is not proof of runtime compatibility; test the resulting kernel on the target device.
 
-### KPM status
+## Other integrations
 
-**KPM is not integrated by this build workflow.** Do not assume KernelPatch/KPM support is present in these packages.
+- **Droidspaces-related configuration:** optional config fragment and repository-managed patches. The all-build matrix enables it for LineageOS/NothingOSS and disables it for arter97.
+- **Baseband Guard (BBG):** optional integration. It defaults to disabled in both workflows. BBG may bootloop with some ReSukiSU/SUSFS configurations.
+- **Local patches:** selected through `extra_patches_dir`. The matrix uses `patches/droidspaces` for LineageOS/NothingOSS and `patches/arter97` for arter97.
 
 ## Build with GitHub Actions
 
@@ -56,66 +57,68 @@ To inspect a package's provenance, extract `kernel-version.txt` from the AnyKern
 
 1. Open [Build NP2 Kernel](https://github.com/zinqshere/NP2-KernelSU-Next/actions/workflows/build.yml).
 2. Select **Run workflow**.
-3. Set the kernel source repository, branch, defconfig, and kernel type. The defaults target LineageOS `lineage-23.2`.
-4. Configure SUSFS, extra patches, BBG, and Droidspaces support as required. Review the BBG warning before enabling it.
-5. Start the workflow and wait for the build job to finish.
-6. Download the generated kernel ZIP from the run's **Artifacts** section.
+3. Choose `kernelsu-next` or `bakasu` under **Root solution**.
+4. Select the kernel source repository, branch, defconfig, and kernel type.
+5. Configure SUSFS, extra patches, BBG, and Droidspaces as required.
+6. Optionally supply full 40-character commit SHAs to pin the kernel source, root solution, or SUSFS source.
+7. Run the workflow and download the matching root-solution-specific artifact.
 
-The workflow's default inputs enable SUSFS, BBG, and Droidspaces support. The BBG default is intentionally called out because it may be incompatible with some ReSukiSU/SUSFS setups.
+### Build all kernel variants
 
-### Build all supported variants
+Open [Test All Builds](https://github.com/zinqshere/NP2-KernelSU-Next/actions/workflows/build-all.yml), select **Run workflow**, and choose the root solution. The workflow runs LineageOS, NothingOSS, and arter97 as separate matrix jobs. BBG is disabled in this matrix.
 
-Open [Test All Builds](https://github.com/zinqshere/NP2-KernelSU-Next/actions/workflows/build-all.yml) and select **Run workflow**. The workflow builds the LineageOS, NothingOSS, and arter97 variants as separate matrix jobs. Its matrix disables BBG.
+## Build identity and provenance
 
-### Build locally
+The build does not append a repository-specific `-zinq` suffix. It leaves upstream `scripts/setlocalversion` unchanged and lets Kbuild derive the kernel release from the selected source tree.
 
-The main build logic is in [`Scripts/build_kernel.sh`](Scripts/build_kernel.sh), and AnyKernel3 packaging is handled by [`Scripts/package_anykernel.sh`](Scripts/package_anykernel.sh). The GitHub Actions workflow defines the toolchain, source checkout, environment variables, patch application, and packaging sequence. Use [`.github/workflows/build.yml`](.github/workflows/build.yml) as the authoritative reference for required environment variables and build steps.
+Before compilation, the build verifies that generated `utsrelease.h` matches `make kernelrelease`. After compilation, it checks the Image banner and generated UTS version. The workflow validates the Linux 5.10 release family and rejects a `-zinq` suffix.
 
-## Installation
+Each package includes `kernel-version.txt` with:
 
-1. Confirm that the ZIP is intended for the Nothing Phone 2 (Pong) and matches your ROM/kernel base.
-2. Download the package from [Releases](https://github.com/zinqshere/NP2-KernelSU-Next/releases) or from the successful Actions run's artifacts.
-3. Back up your current boot image and ensure you have a working recovery/restore method.
-4. Flash the ZIP using a compatible custom recovery or the installation method appropriate for your setup.
-5. Reboot and verify that the device boots and the expected kernel is running.
+- `KERNELRELEASE` and `UTS_VERSION`
+- `ROOT_SOLUTION`, `ROOT_SOLUTION_REPO`, `ROOT_SOLUTION_BRANCH`, and `ROOT_SOLUTION_SHA`
+- Kernel source repository, branch, and full commit SHA
+- SUSFS repository, branch, and full commit SHA when enabled
+- Build workflow repository commit SHA
 
-**Warning:** Kernel flashing can cause bootloops or data loss. Unlocking the bootloader may wipe device data. Make a backup before flashing and know how to restore your previous or stock boot image. You assume all risks associated with flashing this kernel.
+All recorded source revisions are full 40-character Git SHAs. Extract the manifest after downloading the package and compare `KERNELRELEASE` with `uname -r` after flashing. Matching release strings establish identity, not runtime compatibility.
 
-The AnyKernel3 installer metadata is the final authority for its device assertions and partition targets. Installer metadata alone does not guarantee that every source variant or ROM combination has been tested on every Android version.
+## KPM status
+
+**KPM is not integrated by this workflow.** Do not assume KernelPatch/KPM support is present.
+
+## Installation and safety
+
+1. Confirm that the package is for Nothing Phone 2 (Pong) and matches your ROM/kernel base.
+2. Back up your current boot image and keep a working recovery/restore method available.
+3. Flash using a compatible recovery or the installation method appropriate for your setup.
+4. Reboot and verify that the device boots and the expected kernel is running.
+
+Kernel flashing can cause bootloops or data loss. Always maintain a tested restore path. Installer metadata does not guarantee that every source/ROM combination has been tested.
 
 ## Repository layout
 
 ```text
 .github/workflows/
-  build.yml          # Configurable single-kernel build workflow
-  build-all.yml      # LineageOS, NothingOSS, and arter97 build matrix
+  build.yml          # Configurable single-kernel workflow
+  build-all.yml      # LineageOS, NothingOSS, and arter97 matrix
 Scripts/
-  build_kernel.sh    # Kernel configuration, build, and image validation
+  build_kernel.sh    # Configuration, build, image and provenance validation
+  normalize_bakasu_kconfig.py
   package_anykernel.sh
 patches/
-  droidspaces/       # Droidspaces-related patches
-  arter97/           # arter97-specific patches
+  droidspaces/
+  arter97/
 ```
 
-## Project links
+## Credits
 
-- **Repository:** https://github.com/zinqshere/NP2-KernelSU-Next
-- **Releases:** https://github.com/zinqshere/NP2-KernelSU-Next/releases
-- **Build one kernel:** https://github.com/zinqshere/NP2-KernelSU-Next/actions/workflows/build.yml
-- **Build all variants:** https://github.com/zinqshere/NP2-KernelSU-Next/actions/workflows/build-all.yml
-- **Issues / bug reports:** https://github.com/zinqshere/NP2-KernelSU-Next/issues
-
-## Credits and upstream projects
-
-- [LineageOS](https://github.com/LineageOS) — LineageOS kernel source.
-- [NothingOSS](https://github.com/NothingOSS) — Nothing kernel source.
+- [LineageOS](https://github.com/LineageOS) and [NothingOSS](https://github.com/NothingOSS) — kernel sources.
 - [arter97](https://github.com/arter97) — alternate kernel source and related work.
-- [KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next) — upstream KernelSU-Next.
-- [pershoot](https://github.com/pershoot/KernelSU-Next) — SUSFS-integrated KernelSU-Next fork used when SUSFS is enabled.
+- [KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next) and [pershoot](https://github.com/pershoot/KernelSU-Next) — KernelSU-Next integrations.
+- [BakaSU](https://github.com/Baka-SU/BakaSU) — alternative root driver.
 - [SUSFS](https://gitlab.com/simonpunk/susfs4ksu) — SUSFS kernel patches.
 - [Baseband Guard](https://github.com/vc-teahouse/Baseband-guard) — optional BBG integration.
 - [osm0sis](https://github.com/osm0sis/AnyKernel3) — AnyKernel3 packaging framework.
-
----
 
 Maintained by [zinqshere](https://github.com/zinqshere).
