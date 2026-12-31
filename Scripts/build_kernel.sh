@@ -215,8 +215,10 @@ echo "Verified Image UTS version: ${EXPECTED_UTS_VERSION}"
 
 # Keep a machine-readable provenance manifest with the build output. The
 # release was already verified against utsrelease.h and the built Image.
+KSU_DIR="${KSU_DIR:-KernelSU-Next}"
+ROOT_SOLUTION="${ROOT_SOLUTION:-kernelsu-next}"
 KERNEL_SOURCE_SHA="$(git rev-parse HEAD)"
-KERNELSU_NEXT_SHA="$(git -C KernelSU-Next rev-parse HEAD)"
+KERNELSU_NEXT_SHA="$(git -C "${KSU_DIR}" rev-parse HEAD)"
 BUILD_REPO_SHA="${BUILD_REPO_SHA:-}"
 
 validate_sha() {
@@ -231,12 +233,13 @@ validate_sha KERNEL_SOURCE_SHA "$KERNEL_SOURCE_SHA"
 validate_sha KERNELSU_NEXT_SHA "$KERNELSU_NEXT_SHA"
 validate_sha BUILD_REPO_SHA "$BUILD_REPO_SHA"
 
-KERNELSU_NEXT_BRANCH="${KERNELSU_NEXT_BRANCH:-$(git -C KernelSU-Next branch --show-current)}"
+KERNELSU_NEXT_BRANCH="${KERNELSU_NEXT_BRANCH:-$(git -C "${KSU_DIR}" branch --show-current)}"
 [ -n "$KERNELSU_NEXT_BRANCH" ] || KERNELSU_NEXT_BRANCH="detached"
 VERSION_MANIFEST="out/kernel-version.txt"
 {
   printf 'KERNELRELEASE=%s\n' "${EXPECTED_RELEASE}"
   printf 'UTS_VERSION=%s\n' "${EXPECTED_UTS_VERSION}"
+  printf 'ROOT_SOLUTION=%s\n' "${ROOT_SOLUTION}"
   printf 'KERNEL_SOURCE_REPO=%s\n' "${KERNEL_SOURCE_REPO:-unknown}"
   printf 'KERNEL_SOURCE_BRANCH=%s\n' "${KERNEL_SOURCE_BRANCH:-unknown}"
   printf 'KERNEL_SOURCE_SHA=%s\n' "${KERNEL_SOURCE_SHA}"
