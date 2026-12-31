@@ -27,7 +27,16 @@ if match:
 else:
     pos = text.index("config KSU_SUSFS")
     before = text[:pos]
-    if before.count("choice") > before.count("endchoice"):
+    choice_depth = 0
+    for line in before.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if re.match(r"^choice(?:\\s|$)", stripped):
+            choice_depth += 1
+        elif stripped == "endchoice":
+            choice_depth -= 1
+    if choice_depth > 0:
         raise SystemExit("KSU_SUSFS remains inside a Kconfig choice")
 
 if text.count("config KSU_SUSFS") != 1:
