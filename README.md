@@ -67,22 +67,6 @@ SUSFS is optional. The workflow checks for driver-side `CONFIG_KSU_SUSFS`, appli
 
 Open [Test All Builds](https://github.com/zinqshere/NP2-KernelSU-Next/actions/workflows/build-all.yml), select **Run workflow**, and choose the root solution. The workflow runs LineageOS, NothingOSS, and arter97 as separate matrix jobs. BBG is disabled in this matrix.
 
-## Build identity and provenance
-
-The build does not append a repository-specific `-zinq` suffix. It leaves upstream `scripts/setlocalversion` unchanged and lets Kbuild derive the kernel release from the selected source tree.
-
-Before compilation, the build verifies that generated `utsrelease.h` matches `make kernelrelease`. After compilation, it checks the Image banner and generated UTS version. The workflow validates the Linux 5.10 release family and rejects a `-zinq` suffix.
-
-Each package includes `kernel-version.txt` with:
-
-- `KERNELRELEASE` and `UTS_VERSION`
-- `ROOT_SOLUTION`, `ROOT_SOLUTION_REPO`, `ROOT_SOLUTION_BRANCH`, and `ROOT_SOLUTION_SHA`
-- Kernel source repository, branch, and full commit SHA
-- SUSFS repository, branch, and full commit SHA when enabled
-- Build workflow repository commit SHA
-
-All recorded source revisions are full 40-character Git SHAs. Extract the manifest after downloading the package and compare `KERNELRELEASE` with `uname -r` after flashing. Matching release strings establish identity, not runtime compatibility.
-
 ## KPM status
 
 **KPM is not integrated by this workflow.** Do not assume KernelPatch/KPM support is present.
