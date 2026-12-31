@@ -37,9 +37,7 @@ When SUSFS is enabled, the workflow uses the SUSFS-integrated [pershoot KernelSU
 
 ### BakaSU
 
-The workflow fetches [BakaSU](https://github.com/Baka-SU/BakaSU) and wires its kernel driver into the selected kernel source. When SUSFS is enabled, a preparation step moves BakaSU's `KSU_SUSFS` Kconfig symbol outside the hook-method `choice`, keeping SUSFS independent of the syscall-hook selection. The build then verifies driver-side `CONFIG_KSU_SUSFS` and applies the matching kernel-side SUSFS patch.
-
-This Kconfig normalization is performed only in the build workspace; it does not modify upstream BakaSU.
+The workflow fetches [BakaSU](https://github.com/Baka-SU/BakaSU) and wires its kernel driver into the selected kernel source. When SUSFS is enabled, the build explicitly disables BakaSU's `KSU_TRACEPOINT_HOOK` and `KSU_MANUAL_HOOK` options and enables `KSU_SUSFS`, selecting BakaSU's SUSFS Inline Hook through its original Kconfig choice. After `olddefconfig`, the build verifies that `CONFIG_KSU_SUSFS=y` and both alternative hook options remain disabled before compiling. The matching kernel-side SUSFS patch is then applied.
 
 ### SUSFS
 
@@ -87,8 +85,7 @@ Kernel flashing can cause bootloops or data loss. Always maintain a tested resto
   build.yml          # Configurable single-kernel workflow
   build-all.yml      # LineageOS, NothingOSS, and arter97 matrix
 Scripts/
-  build_kernel.sh    # Configuration, build, image and provenance validation
-  normalize_bakasu_kconfig.py
+  build_kernel.sh    # Configuration, build and image validation
   package_anykernel.sh
 patches/
   droidspaces/
