@@ -434,6 +434,7 @@ jobs:
       - name: Package AnyKernel3
         env:
           KERNEL_TYPE: ${{ inputs.kernel_type || 'LineageOS' }}
+          ROOT_SOLUTION: ${{ inputs.root_solution || 'kernelsu-next' }}
         run: Scripts/package_anykernel.sh
 
       - name: Verify packaged AnyKernel3 manifest
