@@ -32,7 +32,7 @@ else:
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        if re.match(r"^choice(?:\\s|$)", stripped):
+        if re.match(r"^choice(?:\s|$)", stripped):
             choice_depth += 1
         elif stripped == "endchoice":
             choice_depth -= 1
