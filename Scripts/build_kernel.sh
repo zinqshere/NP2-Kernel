@@ -133,6 +133,12 @@ if [ "${SUSFS_SUPPORT}" = "true" ]; then
       --disable KSU_TRACEPOINT_HOOK \
       --disable KSU_MANUAL_HOOK \
       --enable KSU_SUSFS
+    # Verify that Kconfig preserves the SUSFS Inline Hook selection after
+    # olddefconfig, rather than silently falling back to another hook.
+    requested_configs+=(
+      "# CONFIG_KSU_TRACEPOINT_HOOK is not set"
+      "# CONFIG_KSU_MANUAL_HOOK is not set"
+    )
   else
     scripts/config --file out/.config --enable KSU_SUSFS
   fi
