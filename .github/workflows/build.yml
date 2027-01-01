@@ -358,6 +358,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 Scripts/susfs_hide_rom_selinux_types.py "$KERNEL_DIR" adbroot
+          python3 Scripts/susfs_hide_shell_su_transition.py "$KERNEL_DIR"
 
       # Do not mask AVD_FLAGS_PERMISSIVE until the SUSFS helper's caller and
       # UID/selinux-hide guards are verified for this exact 5.10 implementation.
