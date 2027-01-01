@@ -79,12 +79,18 @@ def patch_services_c(kernel_dir: pathlib.Path) -> None:
     injection = (
         "#ifdef CONFIG_KSU_SUSFS\n"
         "\t{\n"
+        "\t\tint susfs_rc;\n"
         '\t\tstruct type_datum *sus_s = symtab_search(&newpolicy->policydb.p_types, "shell");\n'
         '\t\tstruct type_datum *sus_t = symtab_search(&newpolicy->policydb.p_types, "su");\n'
         '\t\tstruct class_datum *sus_c = symtab_search(&newpolicy->policydb.p_classes, "process");\n'
         "\n"
-        "\t\tif (sus_s && !sus_s->attribute && sus_t && !sus_t->attribute && sus_c)\n"
-        f"\t\t\t{REGISTRATION_CALL}\n"
+        "\t\tif (sus_s && !sus_s->attribute && sus_t && !sus_t->attribute && sus_c) {\n"
+        f"\t\t\tsusfs_rc = {REGISTRATION_CALL}\n"
+        '\t\t\tif (susfs_rc)\n'
+        '\t\t\t\tpr_warn("SUSFS: failed to register shell -> su:process AVD override: %d\\n", susfs_rc);\n'
+        "\t\t} else {\n"
+        '\t\t\tpr_warn("SUSFS: shell, su, or process policy symbol not found; AVD override not registered\\n");\n'
+        "\t\t}\n"
         "\t}\n"
         "#endif /* CONFIG_KSU_SUSFS */\n\n"
     )
