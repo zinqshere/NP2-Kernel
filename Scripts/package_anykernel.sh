@@ -46,6 +46,9 @@ if ! grep -Fxq "kernel.string=NP2 Kernel - ${ROOT_SOLUTION_LABEL}" "${ANYKERNEL_
 fi
 echo "Verified AnyKernel installer identity: NP2 Kernel - ${ROOT_SOLUTION_LABEL}"
 
+# Generate a SHA-256 checksum for the staged kernel Image.
+(cd "${ANYKERNEL_DIR}" && sha256sum Image > Image.sha256)
+
 # The CI upload step uploads this directory itself, so the resulting
 # downloaded artifact is the flashable AnyKernel3 zip with no nested archive.
 echo "Staged AnyKernel3 files in ${ANYKERNEL_DIR} ($(du -sh "${ANYKERNEL_DIR}" | cut -f1))"

@@ -9,13 +9,13 @@ The workflow supports two selectable root integrations:
 
 Both can be built with optional kernel-side **SUSFS** integration, subject to the selected kernel source and root-driver compatibility. Optional Droidspaces-related configuration/patches and Baseband Guard (BBG) are also supported.
 
-[![Build NP2 Kernel](https://github.com/zinqshere/NP2-KernelSU-Next/actions/workflows/build.yml/badge.svg)](https://github.com/zinqshere/NP2-KernelSU-Next/actions/workflows/build.yml)
-[![Test All Builds](https://github.com/zinqshere/NP2-KernelSU-Next/actions/workflows/build-all.yml/badge.svg)](https://github.com/zinqshere/NP2-KernelSU-Next/actions/workflows/build-all.yml)
+[![Build NP2 Kernel](https://github.com/zinqshere/NP2-Kernel/actions/workflows/build.yml/badge.svg)](https://github.com/zinqshere/NP2-Kernel/actions/workflows/build.yml)
+[![Test All Builds](https://github.com/zinqshere/NP2-Kernel/actions/workflows/build-all.yml/badge.svg)](https://github.com/zinqshere/NP2-Kernel/actions/workflows/build-all.yml)
 
 ## Downloads
 
-- [GitHub Actions](https://github.com/zinqshere/NP2-KernelSU-Next/actions) — manually triggered builds and artifacts.
-- [Releases](https://github.com/zinqshere/NP2-KernelSU-Next/releases) — published packages, when available.
+- [GitHub Actions](https://github.com/zinqshere/NP2-Kernel/actions) — manually triggered builds and artifacts.
+- [Releases](https://github.com/zinqshere/NP2-Kernel/releases) — published packages, when available.
 
 The workflow uploads the staged AnyKernel3 directory as an Actions artifact (30-day retention). A successful build does not automatically create a GitHub Release.
 
@@ -53,7 +53,7 @@ SUSFS is optional. The workflow checks for driver-side `CONFIG_KSU_SUSFS`, appli
 
 ### Build one kernel
 
-1. Open [Build NP2 Kernel](https://github.com/zinqshere/NP2-KernelSU-Next/actions/workflows/build.yml).
+1. Open [Build NP2 Kernel](https://github.com/zinqshere/NP2-Kernel/actions/workflows/build.yml).
 2. Select **Run workflow**.
 3. Choose `kernelsu-next` or `bakasu` under **Root solution**.
 4. Select the kernel source repository, branch, defconfig, and kernel type.
@@ -63,7 +63,7 @@ SUSFS is optional. The workflow checks for driver-side `CONFIG_KSU_SUSFS`, appli
 
 ### Build all kernel variants
 
-Open [Test All Builds](https://github.com/zinqshere/NP2-KernelSU-Next/actions/workflows/build-all.yml), select **Run workflow**, and choose the root solution. The workflow runs LineageOS, NothingOSS, and arter97 as separate matrix jobs. BBG is disabled in this matrix.
+Open [Test All Builds](https://github.com/zinqshere/NP2-Kernel/actions/workflows/build-all.yml), select **Run workflow**, and choose the root solution. The workflow runs LineageOS, NothingOSS, and arter97 as separate matrix jobs. BBG is disabled in this matrix.
 
 ## KPM status
 
