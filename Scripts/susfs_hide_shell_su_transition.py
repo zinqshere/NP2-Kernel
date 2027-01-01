@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
-"""Spoof shell -> su:process access queries via SUSFS SUS_AVD_ALLOWED_HLIST.
+"""Register a SUSFS AVD override for shell -> su:process query checks.
 
-On user-reported builds with LineageOS or root sepolicy rules, unprivileged
-queries via android.os.SELinux.checkSELinuxAccess() (which go through
-susfs_security_compute_av_user()) can observe `shell -> su:process transition`
-as allowed.
-
-This script hooks selinux_policy_commit() in security/selinux/ss/services.c to
-register (shell, su, process) -> 0 via susfs_add_sus_avd_allowed_by_type().
-The real SELinux policy and actual shell/su access remain untouched; only the
-unprivileged query path spoofed by SUSFS returns denied.
+This changes the SUSFS user-query view only. It does not alter the underlying
+SELinux policy or grant/revoke real process-transition permissions.
 """
 
 from __future__ import annotations
 
 import pathlib
 import sys
+
+
+DECLARATION = (
+    "extern int susfs_add_sus_avd_allowed_by_type("
+    "u32 s_type, u32 t_type, u32 c_type, u32 orig_avd_allowed);"
+)
+FUNCTION_NAME = "susfs_add_sus_avd_allowed_by_type("
+REGISTRATION_CALL = (
+    "susfs_add_sus_avd_allowed_by_type("
+    "sus_s->value, sus_t->value, sus_c->value, 0);"
+)
+EXTERN_ANCHOR = "extern bool susfs_is_sus_type_rcu(u32 sid);"
+COMMIT_ANCHOR = "\t/* Load the policycaps from the new policy */"
 
 
 def patch_services_c(kernel_dir: pathlib.Path) -> None:
@@ -25,28 +31,50 @@ def patch_services_c(kernel_dir: pathlib.Path) -> None:
 
     src = services_c.read_text(encoding="utf-8")
 
-    # 1. Declare susfs_add_sus_avd_allowed_by_type alongside existing SUSFS externs.
-    extern_anchor = "extern bool susfs_is_sus_type_rcu(u32 sid);\n"
-    extern_line = (
-        "extern int susfs_add_sus_avd_allowed_by_type("
-        "u32 s_type, u32 t_type, u32 c_type, u32 orig_avd_allowed);\n"
-    )
-    if extern_line not in src:
-        if extern_anchor not in src:
+    # Count before changing anything: an ambiguous source must fail closed.
+    declaration_count = src.count(DECLARATION)
+    function_name_count = src.count(FUNCTION_NAME)
+    registration_count = src.count(REGISTRATION_CALL)
+
+    if declaration_count > 1 or registration_count > 1:
+        raise SystemExit(
+            "ERROR: duplicate SUSFS shell -> su:process declaration/registration "
+            f"(declarations={declaration_count}, registrations={registration_count})"
+        )
+
+    if registration_count == 1:
+        if declaration_count != 1 or function_name_count != 2:
             raise SystemExit(
-                f"ERROR: SUSFS extern anchor not found in {services_c}; "
+                "ERROR: existing shell -> su:process registration has an "
+                "inconsistent SUSFS declaration/call state"
+            )
+        print(f"[=] shell -> su:process AVD registration already present in {services_c}")
+        return
+
+    # A function-name occurrence without the exact expected declaration is
+    # unexpected source state; do not silently skip or layer another hook.
+    if function_name_count != declaration_count:
+        raise SystemExit(
+            "ERROR: unexpected susfs_add_sus_avd_allowed_by_type() occurrence "
+            f"(declarations={declaration_count}, occurrences={function_name_count})"
+        )
+
+    if declaration_count == 0:
+        if src.count(EXTERN_ANCHOR) != 1:
+            raise SystemExit(
+                f"ERROR: expected exactly one SUSFS extern anchor in {services_c}; "
                 "is SUSFS applied?"
             )
-        src = src.replace(extern_anchor, extern_anchor + extern_line, 1)
+        src = src.replace(
+            EXTERN_ANCHOR,
+            EXTERN_ANCHOR + "\n" + DECLARATION,
+            1,
+        )
 
-    # 2. Register (shell, su, process) -> 0 inside selinux_policy_commit().
-    commit_anchor = "\t/* Load the policycaps from the new policy */\n"
-    if commit_anchor not in src:
-        raise SystemExit(f"ERROR: selinux_policy_commit anchor not found in {services_c}")
-
-    if "susfs_add_sus_avd_allowed_by_type(" in src:
-        print(f"[=] shell -> su:process AVD spoof already registered in {services_c}")
-        return
+    if src.count(COMMIT_ANCHOR) != 1:
+        raise SystemExit(
+            f"ERROR: expected exactly one selinux_policy_commit anchor in {services_c}"
+        )
 
     injection = (
         "#ifdef CONFIG_KSU_SUSFS\n"
@@ -56,13 +84,23 @@ def patch_services_c(kernel_dir: pathlib.Path) -> None:
         '\t\tstruct class_datum *sus_c = symtab_search(&newpolicy->policydb.p_classes, "process");\n'
         "\n"
         "\t\tif (sus_s && !sus_s->attribute && sus_t && !sus_t->attribute && sus_c)\n"
-        "\t\t\tsusfs_add_sus_avd_allowed_by_type(sus_s->value, sus_t->value, sus_c->value, 0);\n"
+        f"\t\t\t{REGISTRATION_CALL}\n"
         "\t}\n"
-        "#endif // #ifdef CONFIG_KSU_SUSFS\n\n"
+        "#endif /* CONFIG_KSU_SUSFS */\n\n"
     )
-    src = src.replace(commit_anchor, injection + commit_anchor, 1)
-    services_c.write_text(src, encoding="utf-8")
-    print(f"[+] Registered shell -> su:process AVD spoof in {services_c}")
+
+    patched = src.replace(COMMIT_ANCHOR, injection + COMMIT_ANCHOR, 1)
+
+    # Verify the exact postcondition before writing the source file.
+    if (
+        patched.count(DECLARATION) != 1
+        or patched.count(REGISTRATION_CALL) != 1
+        or patched.count(FUNCTION_NAME) != 2
+    ):
+        raise SystemExit("ERROR: post-patch validation failed; services.c was not written")
+
+    services_c.write_text(patched, encoding="utf-8")
+    print(f"[+] Registered shell -> su:process AVD query override in {services_c}")
 
 
 def main() -> None:
