@@ -353,6 +353,13 @@ jobs:
           # Never package a kernel if any SUSFS hunk fails to apply.
           patch --forward --batch -p1 < "$susfs_patch"
 
+      - name: Apply SUSFS SELinux hardening patches
+        if: ${{ inputs.susfs_support == true }}
+        run: |
+          set -euo pipefail
+          python3 Scripts/susfs_hide_rom_selinux_types.py "$KERNEL_DIR" adbroot
+          python3 Scripts/susfs_mask_permissive_flag.py "$KERNEL_DIR"
+
       - name: Apply BBG patches
         if: ${{ inputs.bbg_support == true }}
         run: |
